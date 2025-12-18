@@ -1,0 +1,15 @@
+name: img_gen
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.12
+  - pip
+  - pytorch
+  - python-dotenv
+  - pip:
+    - gradio
+    - openai
+    - diffusers
+    - huggingface-hub
+    - accelerate
