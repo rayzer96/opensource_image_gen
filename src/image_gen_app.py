@@ -7,7 +7,7 @@ from typing import Dict, Any
 
 import gradio as gr
 import openai
-from diffusers import StableDiffusionPipeline, DPMSolverMultistepScheduler
+from diffusers import StableDiffusionXLPipeline, DPMSolverMultistepScheduler
 from dotenv import load_dotenv
 load_dotenv()
 from huggingface_hub import login
@@ -17,21 +17,22 @@ HF_TOKEN = os.environ.get("HF_TOKEN")
 OLLAMA_BASE_URL = "http://localhost:11434/v1"
 
 ollama = openai.OpenAI(base_url=OLLAMA_BASE_URL, api_key='ollama')
-# ---- Stable Diffusion -----------------------------------------\
+
+# ---- Stable Diffusion -------
 
 login(HF_TOKEN)
 SD_MODEL_ID = "stabilityai/sdxl-turbo"
 print("Loading Stable Diffusion …")
-sd_pipe = StableDiffusionPipeline.from_pretrained(
+sd_pipe = StableDiffusionXLPipeline.from_pretrained(
     SD_MODEL_ID,
     torch_dtype=torch.float16,
-    safety_checker=None,    # for demo – enable if you want safety filtering
+    #safety_checker=None,   
 )
 sd_pipe.scheduler = DPMSolverMultistepScheduler.from_config(
     sd_pipe.scheduler.config
 )
 sd_pipe = sd_pipe.to("cuda" if torch.cuda.is_available() else "cpu")
-sd_pipe.enable_attention_slicing()  # saves VRAM
+#sd_pipe.enable_attention_slicing()  # saves VRAM
 
 #define a tool function for the LLM to call
 IMAGE_FUNC = {
@@ -59,9 +60,8 @@ IMAGE_FUNC = {
 
 def generate_image(**kwargs) -> Dict[str, Any]:
     """
-    Called by the agent when it decides to invoke the image generation tool.
-
-    Returns a dict with a single key 'image' whose value is a base64 PNG.
+    called by LLM to generate an image based on prompt and parameters
+    returns image as base64 PNG string
     """
     prompt = kwargs["prompt"]
     steps = kwargs.get("steps", 50)
@@ -127,8 +127,6 @@ def run_chat(user_input:str) -> str:
 
                 # Ask the model for the final answer
                 continue  # go back to the top of the loop
-
-        # 4️⃣  If no tool calls, we’re done
         else:
             # The assistant's message content is plain text.
             # If an image was generated, it will be in the assistant's content as a base64 string
@@ -158,6 +156,8 @@ def gradio_handler(user_prompt: str) -> tuple[str, Any]:
     # No image – just plain text
     return response_text, None
 
+
+# Gradio UI section comment from here down to use as a library if desired
 
 demo = gr.Blocks()
 
