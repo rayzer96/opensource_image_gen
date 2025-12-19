@@ -10,7 +10,7 @@ from io import BytesIO
 from typing import Dict, Any
 import gradio as gr
 import openai
-from diffusers import AutoPipelineForText2Image, StableDiffusionXLPipeline, DPMSolverMultistepScheduler
+from diffusers import AutoPipelineForText2Image  #, StableDiffusionXLPipeline, DPMSolverMultistepScheduler
 
 from huggingface_hub import login
 

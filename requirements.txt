@@ -1,7 +1,0 @@
-python-dotenv>=1.1.1
-diffusers
-accelerate
-gradio>=5.47.2
-huggingface-hub
-ollama>=0.6.0
-openai>=1.109.1

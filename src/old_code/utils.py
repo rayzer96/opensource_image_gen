@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 load_dotenv()
 from huggingface_hub import login
 
-from msgs import Messages
+from old_code.msgs import Messages
 HF_TOKEN = os.environ.get("HF_TOKEN")
 HF_CACHE = os.environ.get("HF_HOME")
 
