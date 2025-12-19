@@ -7,7 +7,7 @@ from typing import Dict, Any
 
 import gradio as gr
 import openai
-from diffusers import StableDiffusionXLPipeline, DPMSolverMultistepScheduler
+from diffusers import AutoPipelineForText2Image, StableDiffusionXLPipeline, DPMSolverMultistepScheduler
 from dotenv import load_dotenv
 load_dotenv()
 from huggingface_hub import login
@@ -23,16 +23,25 @@ ollama = openai.OpenAI(base_url=OLLAMA_BASE_URL, api_key='ollama')
 login(HF_TOKEN)
 SD_MODEL_ID = "stabilityai/sdxl-turbo"
 print("Loading Stable Diffusion …")
-sd_pipe = StableDiffusionXLPipeline.from_pretrained(
-    SD_MODEL_ID,
-    torch_dtype=torch.float16,
-    #safety_checker=None,   
-)
+
+# sd_pipe = StableDiffusionXLPipeline.from_pretrained(
+#     SD_MODEL_ID,
+#     torch_dtype=torch.float16,
+#     safety_checker=None,   
+# ).to("cuda")
+
+sd_pipe = AutoPipelineForText2Image.from_pretrained(SD_MODEL_ID, torch_dtype=torch.float16, variant="fp16")
+
+
 sd_pipe.scheduler = DPMSolverMultistepScheduler.from_config(
     sd_pipe.scheduler.config
 )
-sd_pipe = sd_pipe.to("cuda" if torch.cuda.is_available() else "cpu")
-#sd_pipe.enable_attention_slicing()  # saves VRAM
+#sd_pipe = sd_pipe.to("cuda") # if torch.cuda.is_available() else "cpu")
+#sd_pipe.enable_attention_slicing("max")  # saves VRAM max takes the biggest chuck that still fits
+
+
+NUM_INFERENCE_STEPS = 5
+
 
 #define a tool function for the LLM to call
 IMAGE_FUNC = {
@@ -49,7 +58,7 @@ IMAGE_FUNC = {
                 "type": "string",
                 "description": "The text prompt to turn into an image.",
             },
-            "steps": {"type": "integer", "default": 50},
+            "steps": {"type": "integer", "default": NUM_INFERENCE_STEPS},
             "guidance_scale": {"type": "number", "default": 7.5},
             "width": {"type": "integer", "default": 512},
             "height": {"type": "integer", "default": 512},
@@ -64,21 +73,28 @@ def generate_image(**kwargs) -> Dict[str, Any]:
     returns image as base64 PNG string
     """
     prompt = kwargs["prompt"]
-    steps = kwargs.get("steps", 50)
+    steps = kwargs.get("steps", NUM_INFERENCE_STEPS)
     guidance_scale = kwargs.get("guidance_scale", 7.5)
     width = kwargs.get("width", 512)
     height = kwargs.get("height", 512)
 
     print(f"[Tool] Generating image: {prompt} (steps={steps}, scale={guidance_scale})")
 
-    with torch.autocast("cuda" if torch.cuda.is_available() else "cpu"):
-        image = sd_pipe(
+    image = sd_pipe(
             prompt=prompt,
             num_inference_steps=steps,
             guidance_scale=guidance_scale,
             width=width,
             height=height,
         ).images[0]
+    # with torch.autocast("cuda"):    # if torch.cuda.is_available() else "cpu"):
+    #     image = sd_pipe(
+    #         prompt=prompt,
+    #         num_inference_steps=steps,
+    #         guidance_scale=guidance_scale,
+    #         width=width,
+    #         height=height,
+    #     ).images[0]
 
     # Encode as PNG base64
     buf = BytesIO()
@@ -89,7 +105,7 @@ def generate_image(**kwargs) -> Dict[str, Any]:
 def run_chat(user_input:str) -> str:
     # build initial conversation
     messages = [
-        {"role": "system", "content": "You are a helpful image creation assistant. You have the ability to generate images from a tool provided"},
+        {"role": "system", "content": "You are a helpful image creation assistant. You have the ability to generate images from a tool provided by the name of 'generate_image'. Use this tool whenever the user requests an image or when you think it is appropriate to illustrate your response with an image. Always respond with a JSON object containing the key 'image' with the base64 PNG string as the value when returning an image."},
         {"role": "user", "content": user_input}
     ]
 
@@ -132,8 +148,7 @@ def run_chat(user_input:str) -> str:
             # If an image was generated, it will be in the assistant's content as a base64 string
             final_text = assistant_msg.message.content
             # The content may contain a base64 block that we need to extract.
-            # For simplicity we’ll just return the content as-is and let the Gradio UI
-            # handle the decoding if it sees a base64 PNG string.
+            # For simplicity we’ll just return the content as-is and let the Gradio UI handle the decoding if it sees a base64 PNG string.
             return final_text
         
 
