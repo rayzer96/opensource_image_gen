@@ -1,8 +1,19 @@
 import os
-from openai import OpenAI
-from diffusers import AutoPipelineForText2Image
+import base64
 import json
 import torch
+from io import BytesIO
+from typing import Dict, Any
+
+import gradio as gr
+import openai
+from diffusers import StableDiffusionPipeline, DPMSolverMultistepScheduler
+
+# import os
+# from openai import OpenAI
+# from diffusers import AutoPipelineForText2Image
+# import json
+# import torch
 from dotenv import load_dotenv
 load_dotenv()
 from huggingface_hub import login
@@ -13,7 +24,7 @@ HF_CACHE = os.environ.get("HF_HOME")
 
 OLLAMA_BASE_URL = "http://localhost:11434/v1"
 
-ollama = OpenAI(base_url=OLLAMA_BASE_URL, api_key='ollama')
+ollama = openai.OpenAI(base_url=OLLAMA_BASE_URL, api_key='ollama')
 
 def make_image(prompt: str) -> bytes:
     login(HF_TOKEN)
