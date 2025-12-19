@@ -13,3 +13,4 @@ dependencies:
     - diffusers
     - huggingface-hub
     - accelerate
+    - transformers

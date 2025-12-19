@@ -1,15 +1,17 @@
 import os
 import base64
 import json
+from dotenv import load_dotenv
+load_dotenv()
+HF_CACHE_DIR = os.environ.get("HF_HOME")
+os.environ["HF_HOME"] = HF_CACHE_DIR
 import torch
 from io import BytesIO
 from typing import Dict, Any
-
 import gradio as gr
 import openai
 from diffusers import AutoPipelineForText2Image, StableDiffusionXLPipeline, DPMSolverMultistepScheduler
-from dotenv import load_dotenv
-load_dotenv()
+
 from huggingface_hub import login
 
 HF_TOKEN = os.environ.get("HF_TOKEN")
@@ -24,6 +26,12 @@ login(HF_TOKEN)
 SD_MODEL_ID = "stabilityai/sdxl-turbo"
 print("Loading Stable Diffusion …")
 
+print("PyTorch version:", torch.__version__)
+print("CUDA version embedded in PyTorch:", torch.version.cuda)
+print("CuDNN version:", torch.backends.cudnn.version())
+print("CUDA available?", torch.cuda.is_available())
+
+
 # sd_pipe = StableDiffusionXLPipeline.from_pretrained(
 #     SD_MODEL_ID,
 #     torch_dtype=torch.float16,
@@ -31,11 +39,12 @@ print("Loading Stable Diffusion …")
 # ).to("cuda")
 
 sd_pipe = AutoPipelineForText2Image.from_pretrained(SD_MODEL_ID, torch_dtype=torch.float16, variant="fp16")
+sd_pipe.to("cuda")
 
-
-sd_pipe.scheduler = DPMSolverMultistepScheduler.from_config(
-    sd_pipe.scheduler.config
-)
+# Commenting out the following lines as they are not necessary and its seeming to cause latency issues
+#sd_pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+#    sd_pipe.scheduler.config
+#)
 #sd_pipe = sd_pipe.to("cuda") # if torch.cuda.is_available() else "cpu")
 #sd_pipe.enable_attention_slicing("max")  # saves VRAM max takes the biggest chuck that still fits
 
@@ -109,6 +118,7 @@ def run_chat(user_input:str) -> str:
         {"role": "user", "content": user_input}
     ]
 
+    #make a loop to chat with the model and handle tool calls
     while True: 
         response = ollama.chat.completions.create(
             model="gpt-oss:20b",
@@ -118,7 +128,7 @@ def run_chat(user_input:str) -> str:
         )
 
         assistant_msg = response.choices[0]
-        messages.append(response.choices[0].message)
+        #messages.append({"role": "assistant", "content": assistant_msg.message.content})
 
         if assistant_msg.finish_reason == "tool_calls":
             print("[Agent] Tool call detected", assistant_msg)
@@ -140,7 +150,7 @@ def run_chat(user_input:str) -> str:
                     "content": json.dumps(tool_response),
                 }
                 messages.append(tool_msg)
-
+                #print(messages)   # debug line
                 # Ask the model for the final answer
                 continue  # go back to the top of the loop
         else:
@@ -149,17 +159,21 @@ def run_chat(user_input:str) -> str:
             final_text = assistant_msg.message.content
             # The content may contain a base64 block that we need to extract.
             # For simplicity we’ll just return the content as-is and let the Gradio UI handle the decoding if it sees a base64 PNG string.
-            return final_text
+            return final_text, messages
         
 
 def gradio_handler(user_prompt: str) -> tuple[str, Any]:
    
-    response_text = run_chat(user_prompt)
+    response_text, history = run_chat(user_prompt)
 
-    # The response_text may be just text, or a JSON blob with a base64 image.
-    # We try to parse it; if it fails, we just show the raw text.
+    #try to parse the response as JSON
+    image = ""
+    for response in history:
+        if response['role'] == 'tool':
+            if 'image' in response['content']:
+                image = response
     try:
-        data = json.loads(response_text)
+        data = json.loads(image)
         # Expect data to be {"image": "<base64>"} or {"image": "<base64>", "info": "..."}
         if "image" in data:
             b64 = data["image"]
@@ -172,36 +186,3 @@ def gradio_handler(user_prompt: str) -> tuple[str, Any]:
     return response_text, None
 
 
-# Gradio UI section comment from here down to use as a library if desired
-
-demo = gr.Blocks()
-
-with demo:
-    gr.Markdown(
-        """
-# OpenAI Agent: GPT + Tool‑Calling + Stable Diffusion
-
-*Type a creative prompt, let the LLM decide how to act, and see the generated image instantly.*
-        """
-    )
-
-    with gr.Row():
-        prompt = gr.Textbox(
-            label="Your Prompt",
-            placeholder="e.g. A futuristic city at dusk",
-            lines=3,
-        )
-        submit = gr.Button("Generate", variant="primary")
-
-    with gr.Row():
-        assistant_text = gr.Textbox(label="Assistant Response", interactive=False)
-        assistant_image = gr.Image(label="Generated Image", type="pil")
-
-    submit.click(
-        fn=gradio_handler,
-        inputs=[prompt],
-        outputs=[assistant_text, assistant_image],
-    )
-
-# Run the app
-demo.queue().launch(css="label{font-weight:bold;margin-top:1rem}")
